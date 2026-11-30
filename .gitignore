@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.dll
+*.pdb
+*.repobundle
+*.zip
+*.log
+Directory.Repo.props

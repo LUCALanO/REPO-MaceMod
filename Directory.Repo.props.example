@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <!-- R.E.P.O. 游戏安装目录。 -->
+    <GameDirectory>PATH_TO_REPO_INSTALL</GameDirectory>
+
+    <!-- 包含 REPOLib.dll 的目录。 -->
+    <RepoLibDirectory>PATH_TO_FOLDER_CONTAINING_REPOLib.dll</RepoLibDirectory>
+
+    <!-- 可选：Linkoid.Repo.Plugin.Build 使用的 BepInEx 部署目标。 -->
+    <ProfileName>YOUR_PROFILE_NAME</ProfileName>
+    <BepInExDirectory>PATH_TO_BEPINEX_FOLDER</BepInExDirectory>
+  </PropertyGroup>
+</Project>

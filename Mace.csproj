@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Mace</AssemblyName>
+    <RootNamespace>Mace</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>Luca</Authors>
+    <PluginName>Mace</PluginName>
+    <Description>Minecraft-style Mace weapon for R.E.P.O.</Description>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DebugType>embedded</DebugType>
+    <EnableGameReferences>true</EnableGameReferences>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Linkoid.Repo.Common.Build" Version="0.2.2" PrivateAssets="all" />
+    <PackageReference Include="Linkoid.Repo.Plugin.Build" Version="0.2.2" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.1" PrivateAssets="all" IncludeAssets="build" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Photon3Unity3D" Private="false" />
+    <Reference Include="PhotonRealtime" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Publicize Include="Assembly-CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="REPOLib">
+      <HintPath>$(RepoLibDirectory)\REPOLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <None Update="Directory.Repo.props" CopyToPluginOutputDirectory="Never" />
+  </ItemGroup>
+</Project>
