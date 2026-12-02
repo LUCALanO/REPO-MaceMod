@@ -36,6 +36,16 @@ public class MaceSettings : ScriptableObject
     [Range(0f, 1f)]
     public float postKneeSlopeScale = 0.8f;
 
+    [Header("第二伤害拐点")]
+    [Tooltip("第二拐点处的伤害值（不是高度）。超过该伤害后斜率按 secondKneeSlopeScale 再次收窄。默认 500。"
+        + "旧资产缺少字段（两项均读到 0）时回退代码默认 500/0.5，不会意外禁用第二拐点。")]
+    public float secondKneeDamage = 500f;
+
+    [Tooltip("第二拐点后斜率相对“第一拐点后斜率”的比例。默认 0.5（57/m × 0.5 = 28.5/m）；"
+        + "0 表示 500 伤害后不再增长。")]
+    [Range(0f, 1f)]
+    public float secondKneeSlopeScale = 0.5f;
+
     [Header("充能消耗")]
     [Tooltip("伤害超过该值时按重击计费，否则按普通攻击计费。")]
     public int heavyCostDamageThreshold = 200;
@@ -87,6 +97,15 @@ public class MaceSettings : ScriptableObject
 
     [Tooltip("每次挥击首次命中时在 BepInEx 日志记录有效高度与伤害，用于校准四跳高度。")]
     public bool debugHeightLogging = false;
+
+    [Header("空中目标净空")]
+    [Tooltip("从目标最低实心碰撞体向下寻找可站立支撑面的最大射线距离（米）；"
+        + "非法值（<=0 / NaN / Infinity）或旧资产读到 0 时回退 10 米。")]
+    public float targetClearanceRayDistance = 10f;
+
+    [Tooltip("目标净空大于该值（米）时视为空中命中并改播空中音效；"
+        + "非法值或旧资产读到 0 时回退 0.5 米。")]
+    public float airHitClearanceThreshold = 0.5f;
 
     [Header("连续挥动会话")]
     [Tooltip("离开 Swinging 后在该窗口（秒）内重新进入视为同一次连续挥动；只有超过窗口才重新计费/锁伤。")]

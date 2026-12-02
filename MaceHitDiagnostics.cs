@@ -89,6 +89,10 @@ internal static class MaceHitDiagnostics
     /// <paramref name="costDamage"/> 为按命中前剩余血量封顶后的计费伤害
     /// （<paramref name="costCapApplied"/> 表示确实发生了封顶）；
     /// 费用阈值 <c>heavyCostDamageThreshold</c> 的比较基于 costDamage，而非名义 damage。
+    ///
+    /// 净空相关：<paramref name="rawPlayerDrop"/> 为未扣净空的原始落差，
+    /// <paramref name="targetClearance"/> 为目标自身净空，<paramref name="adjustedHeight"/> 为实际参与曲线的高度，
+    /// <paramref name="isAirHit"/> / <paramref name="clearanceValid"/> 为本次锁定的空中/净空有效性。
     /// </summary>
     internal static void LogEnemyHit(
         MaceBehaviour behaviour,
@@ -103,7 +107,12 @@ internal static class MaceHitDiagnostics
         int batteryLifeIntBefore,
         int batteryLifeIntAfter,
         HealthSnapshot healthBefore,
-        HealthSnapshot healthAfter)
+        HealthSnapshot healthAfter,
+        float rawPlayerDrop,
+        float targetClearance,
+        float adjustedHeight,
+        bool isAirHit,
+        bool clearanceValid)
     {
         try
         {
@@ -119,21 +128,21 @@ internal static class MaceHitDiagnostics
             float damagePerMeter = settings != null ? settings.damagePerMeter : float.NaN;
             int kneeDamage = settings != null ? settings.kneeDamage : 0;
             float configuredScale = settings != null ? settings.postKneeSlopeScale : float.NaN;
-            float effectiveScale = IsFinite(configuredScale) && configuredScale > 0f ? configuredScale : 0f;
-            float postKneeSlope = IsFinite(damagePerMeter)
-                ? damagePerMeter * effectiveScale
-                : float.NaN;
 
-            // 与 MaceBalance 完全一致的拐点高度；配置非法时为 N/A。
-            float kneeHeight = float.NaN;
-            if (settings != null && IsFinite(deadHeight) && IsFinite(damagePerMeter)
-                && damagePerMeter > 0f && kneeDamage > effectiveBaseDamage)
-            {
-                kneeHeight = deadHeight
-                    + (float)(((double)kneeDamage - effectiveBaseDamage) / damagePerMeter);
-            }
+            // 与 MaceBalance 同源地解析第一/第二拐点与各段斜率（含旧资产兼容）；非法配置时均为 N/A。
+            MaceBalance.TryComputeKneeInfo(
+                settings,
+                effectiveBaseDamage,
+                out float kneeHeight,
+                out float postKneeSlope,
+                out float secondKneeDamage,
+                out float secondKneeSlopeScale,
+                out float secondKneeHeight,
+                out float secondKneeSlope);
 
-            float height = behaviour.LockedHeight;
+            // height 仍是“实际参与伤害曲线计算的高度”（已扣目标净空），与新字段 adjustedHeight 同义；
+            // rawPlayerDrop 是未扣净空的原始落差。
+            float height = adjustedHeight;
             PlayerAvatar attacker = behaviour.LockedAttacker;
 
             // 连续挥动会话：真正新挥击与 0.2s 重入的区分依据。
@@ -143,6 +152,7 @@ internal static class MaceHitDiagnostics
             bool continuedSwing = behaviour.SwingContinued;
 
             string pastKnee = IsFinite(kneeHeight) ? B(height > kneeHeight) : "N/A";
+            string pastSecondKnee = IsFinite(secondKneeHeight) ? B(height > secondKneeHeight) : "N/A";
             string special = settings != null
                 ? B(MaceBalance.IsSpecial(damage, settings, effectiveBaseDamage))
                 : "N/A";
@@ -194,8 +204,13 @@ internal static class MaceHitDiagnostics
                 .Append(" kneeHeight=").Append(F2(kneeHeight))
                 .Append(" postKneeSlopeScale=").Append(F2(configuredScale))
                 .Append(" postKneeSlope=").Append(F2(postKneeSlope))
+                .Append(" secondKneeDamage=").Append(F2(secondKneeDamage))
+                .Append(" secondKneeSlopeScale=").Append(F2(secondKneeSlopeScale))
+                .Append(" secondKneeHeight=").Append(F2(secondKneeHeight))
+                .Append(" secondKneeSlope=").Append(F2(secondKneeSlope))
                 .Append(" nominalDamage=").Append(I(damage))
                 .Append(" pastKnee=").Append(pastKnee)
+                .Append(" pastSecondKnee=").Append(pastSecondKnee)
                 .Append(" special=").Append(special)
                 .Append(" | heavyCostEnabled=").Append(B(Plugin.HeavyCostEnabled))
                 .Append(" heavyCostDamageThreshold=")
@@ -223,7 +238,12 @@ internal static class MaceHitDiagnostics
                 .Append(" | time=").Append(F2(now))
                 .Append(" swingSeq=").Append(I(swingSeq))
                 .Append(" idleGapBeforeSwing=").Append(F2(idleGapBeforeSwing))
-                .Append(" continuedSwing=").Append(B(continuedSwing));
+                .Append(" continuedSwing=").Append(B(continuedSwing))
+                .Append(" | rawPlayerDrop=").Append(F2(rawPlayerDrop))
+                .Append(" targetClearance=").Append(F2(targetClearance))
+                .Append(" clearanceValid=").Append(B(clearanceValid))
+                .Append(" adjustedHeight=").Append(F2(adjustedHeight))
+                .Append(" isAirHit=").Append(B(isAirHit));
 
             Plugin.Log?.LogInfo(sb.ToString());
         }

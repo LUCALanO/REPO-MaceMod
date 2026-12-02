@@ -47,6 +47,12 @@ public class MaceBehaviour : MonoBehaviour
     /// <summary>普通命中（基础伤害）音效。</summary>
     public Sound critSound;
 
+    /// <summary>
+    /// 空中命中音效：仅当目标净空超过阈值、且本次伤害确已高于有效基础伤害（吃到下落增伤）时播放；
+    /// 未接线或 Sounds 为空时回退 <see cref="critSound"/>，绝不回退落地重击音。
+    /// </summary>
+    public Sound airHitSound;
+
     /// <summary>带下落加成、但未到重击阈值时的落地音效。</summary>
     public Sound smashGroundSound;
 
@@ -152,6 +158,9 @@ public class MaceBehaviour : MonoBehaviour
     /// <summary>离开 Swinging 后视为同一次连续挥动的默认宽限（秒）；配置非法时回退此值。</summary>
     private const float DefaultSwingContinuationGrace = 0.3f;
 
+    /// <summary>空中命中净空阈值的默认值（米）；配置非法或旧资产读到 0 时回退此值。</summary>
+    private const float DefaultAirHitClearanceThreshold = 0.5f;
+
     /// <summary>与原版玩家/敌人向下找地面一致；Unity 要求 NameToLayer 在 Awake 中调用。</summary>
     private int _groundLayerMask;
 
@@ -204,8 +213,23 @@ public class MaceBehaviour : MonoBehaviour
     /// <summary>本次挥击锁定的伤害值。</summary>
     private int _lockedDamage;
 
-    /// <summary>本次挥击锁定伤害时采用的有效高度，供命中诊断复用（与锁定伤害同源）。</summary>
+    /// <summary>本次挥击锁定伤害时的原始高度（未扣目标净空），供命中诊断复用。</summary>
     private float _lockedHeight;
+
+    /// <summary>本次挥击锁定伤害时实际参与曲线计算的有效高度（原始高度扣净空后）。</summary>
+    private float _lockedEffectiveHeight;
+
+    /// <summary>本次挥击锁定伤害时目标自身的净空（最低碰撞体到下方支撑面的距离）。</summary>
+    private float _lockedTargetClearance;
+
+    /// <summary>
+    /// 本次挥击锁定伤害时是否按空中命中处理（决定音效通道）。纯数据门槛：
+    /// 目标净空超过阈值且伤害高于有效基础伤害；不再参考 Grounded / gravity 等运行时状态。
+    /// </summary>
+    private bool _lockedIsAirHit;
+
+    /// <summary>本次挥击锁定伤害时净空计算是否有效。</summary>
+    private bool _lockedClearanceValid;
 
     /// <summary>本次挥击锁定伤害时的攻击者，供命中诊断复用；可为 null。</summary>
     private PlayerAvatar _lockedAttacker;
@@ -534,6 +558,10 @@ public class MaceBehaviour : MonoBehaviour
         _damageLocked = false;
         _lockedDamage = 0;
         _lockedHeight = 0f;
+        _lockedEffectiveHeight = 0f;
+        _lockedTargetClearance = 0f;
+        _lockedIsAirHit = false;
+        _lockedClearanceValid = false;
         _lockedAttacker = null;
         _swingHitConsumed = false;
         _swingCostConsumed = false;
@@ -656,10 +684,24 @@ public class MaceBehaviour : MonoBehaviour
     }
 
     /// <summary>
-    /// 仅主机用于伤害结算。一次挥击内首次调用按攻击者高度计算并锁定，后续返回同一值。
-    /// 客机调用返回 0（伤害不由客机结算）。
+    /// 旧签名：无目标信息，按原始高度结算（目标净空按 0 处理）。推荐改用带 <see cref="Enemy"/> 的重载。
     /// </summary>
     public int GetDamage(PlayerAvatar attacker)
+    {
+        return GetDamage(attacker, null);
+    }
+
+    /// <summary>
+    /// 仅主机用于伤害结算。一次挥击内首次调用按攻击者原始高度与目标净空计算并锁定，后续返回同一值。
+    ///
+    /// 有效高度 = max(0, 原始高度 - 目标净空 C)，C 由 <see cref="MaceTargetClearance"/> 计算：
+    ///   · 目标站在地面时 C≈0，与原逻辑一致；
+    ///   · 目标被击飞/悬空时按实际离地高度扣减，避免把锤子一路落到地面的落差算进伤害；
+    ///   · target 为 null 或净空无效时 C=0、clearanceValid=false。
+    ///
+    /// 客机调用返回 0（伤害不由客机结算）。
+    /// </summary>
+    public int GetDamage(PlayerAvatar attacker, Enemy target)
     {
         if (_disabled || settings == null)
             return 0;
@@ -670,37 +712,138 @@ public class MaceBehaviour : MonoBehaviour
         if (_damageLocked)
             return _lockedDamage;
 
-        float height = attacker != null && attacker.isLocal
+        float rawHeight = attacker != null && attacker.isLocal
             ? GetLocalHeight()
             : GetRemoteHeight(attacker);
+        if (!IsFinite(rawHeight) || rawHeight < 0f)
+            rawHeight = 0f;
 
-        int damage = MaceBalance.ComputeDamage(height, settings, EffectiveBaseDamage);
+        // 目标净空：所有目标都尝试计算；缺目标/无物理体/无支撑等失败时 C=0、valid=false。
+        float clearance = 0f;
+        bool clearanceValid = false;
+        if (target != null)
+        {
+            MaceTargetClearance.Result clearanceResult;
+            if (MaceTargetClearance.TryGet(target, settings, _physGrabObject, out clearanceResult))
+            {
+                clearance = clearanceResult.Clearance;
+                clearanceValid = clearanceResult.Valid;
+            }
+        }
+        if (!IsFinite(clearance) || clearance < 0f)
+            clearance = 0f;
+
+        float effectiveHeight = rawHeight - clearance;
+        if (!IsFinite(effectiveHeight) || effectiveHeight < 0f)
+            effectiveHeight = 0f;
+
+        int damage = MaceBalance.ComputeDamage(effectiveHeight, settings, EffectiveBaseDamage);
         if (damage < 0)
             damage = 0;
+
+        // 空中音效门槛与伤害强相关，必须在 damage 计算之后再判定。
+        bool isAirHit = ResolveIsAirHit(clearance, damage);
 
         // 详细诊断开启时由 [MaceHit] 一条日志统一覆盖高度/伤害，避免同一命中出现两条重复日志。
         if (settings.debugHeightLogging && !Plugin.DetailedHitLoggingEnabled)
         {
             string attackerName = attacker != null ? attacker.name : "<none>";
             string source = attacker != null && attacker.isLocal ? "local" : "remote";
+
+            // 第二拐点来自配置的伤害值反推高度；非法/未启用时显示 N/A。
+            MaceBalance.TryComputeKneeInfo(
+                settings, EffectiveBaseDamage,
+                out _, out _, out _, out _,
+                out float secondKneeHeightInfo, out _);
+            string secondKneeHeightText = IsFinite(secondKneeHeightInfo)
+                ? secondKneeHeightInfo.ToString("F2")
+                : "N/A";
+            string pastSecondKneeText = IsFinite(secondKneeHeightInfo)
+                ? (effectiveHeight > secondKneeHeightInfo).ToString()
+                : "N/A";
+
             Plugin.Log?.LogInfo(
                 "[Mace] 高度结算 attacker=" + attackerName
                 + " source=" + source
-                + " height=" + height.ToString("F2")
-                + " damage=" + damage);
+                + " rawHeight=" + rawHeight.ToString("F2")
+                + " clearance=" + clearance.ToString("F2")
+                + " clearanceValid=" + clearanceValid
+                + " effectiveHeight=" + effectiveHeight.ToString("F2")
+                + " isAirHit=" + isAirHit
+                + " damage=" + damage
+                + " secondKneeHeight=" + secondKneeHeightText
+                + " pastSecondKnee=" + pastSecondKneeText);
         }
 
-        _lockedHeight = height;
+        _lockedHeight = rawHeight;
+        _lockedEffectiveHeight = effectiveHeight;
+        _lockedTargetClearance = clearance;
+        _lockedClearanceValid = clearanceValid;
+        _lockedIsAirHit = isAirHit;
         _lockedAttacker = attacker;
         _lockedDamage = damage;
         _damageLocked = true;
         return damage;
     }
 
-    /// <summary>本次挥击锁定的有效高度（米），供命中诊断读取；未锁定时为 0。</summary>
+    /// <summary>
+    /// 是否为空中命中（决定命中音效通道）。纯数据门槛，刻意不读取 <c>Enemy.Grounded</c>、
+    /// <c>Rigidbody.gravity</c> 或“无物理体特殊目标”等运行时状态：
+    ///   · 目标净空 C &gt; 阈值（<c>settings.airHitClearanceThreshold</c>）；
+    ///   · 且本次调整净空后的伤害 &gt; 有效基础伤害（说明确实吃到了下落增伤）。
+    /// 因此低净空的零重力贴地怪（如 Shadow / Robe，C 仅 0.10 / 0.06）不再被误判为空中；
+    /// 即使真的悬空，只要伤害没有高于基础值，也按普通地面档处理。
+    /// 阈值非法或旧资产读到 0 时回退 0.5 米。
+    /// </summary>
+    private bool ResolveIsAirHit(float clearance, int damage)
+    {
+        // 先判伤害：未吃增伤就不该走空中音效，也就无需再读阈值。
+        if (damage <= EffectiveBaseDamage)
+            return false;
+
+        return clearance > ResolveAirHitClearanceThreshold();
+    }
+
+    /// <summary>空中命中净空阈值安全化：NaN/Infinity/&lt;=0 回退 0.5 米。</summary>
+    private float ResolveAirHitClearanceThreshold()
+    {
+        float threshold = settings != null ? settings.airHitClearanceThreshold : 0f;
+        if (!IsFinite(threshold) || threshold <= 0f)
+            return DefaultAirHitClearanceThreshold;
+
+        return threshold;
+    }
+
+    /// <summary>本次挥击锁定的原始高度（未扣目标净空，米），供命中诊断读取；未锁定时为 0。</summary>
     public float LockedHeight
     {
         get { return _lockedHeight; }
+    }
+
+    /// <summary>本次挥击锁定的有效高度（扣净空后、实际参与曲线计算，米）；未锁定时为 0。</summary>
+    public float LockedEffectiveHeight
+    {
+        get { return _lockedEffectiveHeight; }
+    }
+
+    /// <summary>本次挥击锁定时目标自身的净空（米）；未锁定/无效时为 0。</summary>
+    public float LockedTargetClearance
+    {
+        get { return _lockedTargetClearance; }
+    }
+
+    /// <summary>
+    /// 本次挥击锁定时是否按空中命中处理（音效门槛）：净空超阈值且伤害高于有效基础伤害。
+    /// </summary>
+    public bool LockedIsAirHit
+    {
+        get { return _lockedIsAirHit; }
+    }
+
+    /// <summary>本次挥击锁定时净空计算是否有效。</summary>
+    public bool LockedClearanceValid
+    {
+        get { return _lockedClearanceValid; }
     }
 
     /// <summary>本次挥击锁定伤害时的攻击者，供命中诊断读取；可为 null。</summary>
@@ -771,10 +914,12 @@ public class MaceBehaviour : MonoBehaviour
         }
 
         // 音效：每次挥击第一次成功怪命中，一次；与是否实际扣电无关。
+        // 空中/地面由主机按本挥击锁定的 isAirHit（净空超阈值 + 伤害高于基础值）决定，
+        // 并通过 RPC 下发给所有端；低净空零重力贴地怪会走普通地面档。
         if (!_swingHitConsumed)
         {
             _swingHitConsumed = true;
-            PlayHitSound(damage, GetEnemyPoint(enemy));
+            PlayHitSound(damage, GetEnemyPoint(enemy), _lockedIsAirHit);
         }
 
         // 扣电：本次挥击尚未消费、且封顶后的计费伤害 > 0 时执行一次。
@@ -829,7 +974,12 @@ public class MaceBehaviour : MonoBehaviour
                 batteryLifeIntBefore,
                 batteryLifeIntAfter,
                 healthBefore,
-                healthAfter);
+                healthAfter,
+                _lockedHeight,
+                _lockedTargetClearance,
+                _lockedEffectiveHeight,
+                _lockedIsAirHit,
+                _lockedClearanceValid);
         }
     }
 
@@ -1147,35 +1297,54 @@ public class MaceBehaviour : MonoBehaviour
     // =================================================================
 
     /// <summary>
-    /// 音效档位：基础伤害 → crit；基础~250 → crit + smashGround；≥250 → crit + smashGroundHeavy。
-    /// 主机在多人时走 RpcTarget.All（本人也会执行），单机直接播。
+    /// 音效档位：
+    ///   · 空中命中（isAirHit：净空超阈值且伤害高于有效基础伤害）→ 只播 airHitSound；
+    ///     未接线/空时回退 critSound，绝不再播落地重击音；
+    ///   · 地面命中（含“悬空但未吃到增伤”和低净空零重力贴地怪）→ 基础伤害 crit；
+    ///     基础~250 → crit + smashGround；≥250 → crit + smashGroundHeavy。
+    /// 主机在多人时走 RpcTarget.All（本人也会执行）并把 isAirHit 一并下发，单机直接播。
     /// </summary>
-    private void PlayHitSound(int damage, Vector3 position)
+    private void PlayHitSound(int damage, Vector3 position, bool isAirHit)
     {
         if (SemiFunc.IsMultiplayer() && _photonView != null)
         {
-            _photonView.RPC(nameof(HitSoundRPC), RpcTarget.All, position, damage);
+            _photonView.RPC(nameof(HitSoundRPC), RpcTarget.All, position, damage, isAirHit);
             return;
         }
 
-        PlayHitSoundLocal(damage, position);
+        PlayHitSoundLocal(damage, position, isAirHit);
     }
 
     [PunRPC]
-    private void HitSoundRPC(Vector3 position, int damage, PhotonMessageInfo info = default(PhotonMessageInfo))
+    private void HitSoundRPC(
+        Vector3 position,
+        int damage,
+        bool isAirHit,
+        PhotonMessageInfo info = default(PhotonMessageInfo))
     {
-        // 只接受主机广播，防止客机伪造命中音。
+        // 只接受主机广播，防止客机伪造命中音；所有端一律使用主机下发的 isAirHit。
         if (!SemiFunc.MasterOnlyRPC(info))
             return;
 
-        PlayHitSoundLocal(damage, position);
+        PlayHitSoundLocal(damage, position, isAirHit);
     }
 
-    private void PlayHitSoundLocal(int damage, Vector3 position)
+    private void PlayHitSoundLocal(int damage, Vector3 position, bool isAirHit)
     {
         // 兼容运行时资产缺失：RPC 接收端即使没有 settings 也不能 NRE。
         if (settings == null)
             return;
+
+        if (isAirHit)
+        {
+            // 空中命中：只播空中音；未接线/空时回退普通命中音，绝不播 smashGround / smashGroundHeavy。
+            if (airHitSound != null && airHitSound.Sounds != null && airHitSound.Sounds.Length > 0)
+                PlaySoundSafe(airHitSound, position);
+            else
+                PlaySoundSafe(critSound, position);
+
+            return;
+        }
 
         PlaySoundSafe(critSound, position);
 

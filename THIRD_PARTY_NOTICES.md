@@ -20,4 +20,4 @@ R.E.P.O. 及其程序集、prefab、音频和游戏内容不在本仓库中。
 - **Minecraft Mace - Sapixcraft**，作者 **Sapix** — https://skfb.ly/pqSxE
   采用 CC BY 4.0 授权：https://creativecommons.org/licenses/by/4.0/
 
-部分 Minecraft 音效和粒子贴图属于 Minecraft 原始素材，仅用于粉丝模组用途。它们不在本源码仓库中，也不受本仓库 MIT 许可证覆盖。
+部分 Minecraft 音效和粒子贴图属于 Minecraft 原始素材，仅用于粉丝模组用途。它们不在本源码仓库中，也不受本仓库 GPL-3.0 许可证覆盖。

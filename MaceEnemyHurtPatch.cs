@@ -57,8 +57,8 @@ internal class MaceEnemyHurtPatch
         if (!MaceBehaviour.TryGet(__instance, out MaceBehaviour behaviour) || behaviour == null)
             return true;
 
-        // 本挥击锁定的伤害（同一挥击内多次命中不会重掷）。
-        int damage = behaviour.GetDamage(__instance.playerCausingHurt);
+        // 本挥击锁定的伤害（同一挥击内多次命中不会重掷）；传入本次被命中的敌人用于按目标净空扣减。
+        int damage = behaviour.GetDamage(__instance.playerCausingHurt, _enemy);
 
         HurtState state = new HurtState
         {

@@ -3,8 +3,9 @@
 [简体中文](README.md) | English
 
 This repository contains the C# plugin source for the Mace melee weapon mod for
-R.E.P.O. It is a source-only repository: it does **not** include the playable
-mod package, Unity assets, prefabs, models, textures, audio or a `.repobundle`.
+R.E.P.O. The current source release is **1.0.1**. It is a source-only
+repository: it does **not** include the playable mod package, Unity assets,
+prefabs, models, textures, audio or a `.repobundle`.
 
 ## What is included
 
@@ -15,13 +16,14 @@ mod package, Unity assets, prefabs, models, textures, audio or a `.repobundle`.
 - `MaceSettings.cs` — gameplay/serializable settings definition.
 - `MaceProceduralParticles.cs` — runtime-created particle effects.
 - `MaceHitDiagnostics.cs` — optional `[MaceHit]` diagnostic logging.
+- `MaceTargetClearance.cs` — airborne-target clearance calculation.
 - `MaceEnemyHurtPatch.cs` — per-hit damage, stun and knockback hook.
 - `MeleeStatePatch.cs` — continuous-swing session tracking.
 - `Mace.csproj` — build project.
 
 The public mod package is distributed separately. Its models, audio, prefabs and
 other runtime assets are not part of this repository and are not licensed under
-this repository's MIT license.
+this repository's GPL-3.0 license.
 
 ## Requirements
 
@@ -40,6 +42,10 @@ See [BUILDING.md](BUILDING.md) for the build setup.
 - Damage and energy are host-authoritative.
 - Fall damage is based on the player's airborne peak and the walkable ground
   below, not the weapon's position.
+- Airborne targets have their lowest solid collider clearance deducted before
+  fall damage is calculated; normal grounded targets are unchanged.
+- The damage curve has two knees at 250 and 450 damage, with progressively
+  slower growth after each.
 - Energy cost is capped by the target's remaining HP to avoid overkill charging.
 - Continuous swing state re-entry does not charge energy twice.
 - Visual effects are created procedurally at runtime and do not spawn network
@@ -61,20 +67,22 @@ EnableDetailedHitLogging = false
 ```
 
 `BaseDamage` is clamped to 50–150. `EnableHeavyCost` controls whether high-damage
-hits use the heavy energy cost. Detailed logging is intended for bug reports.
+hits use the heavy energy cost; the current heavy cost is 3 bars. Detailed
+logging is intended for bug reports.
 
 ## Assets and attribution
 
 The distributed mod uses the **Minecraft Mace - Sapixcraft** model by **Sapix**,
 licensed under CC BY 4.0. The model is not included here. Minecraft and R.E.P.O.
-audio and other game assets are also not included and are not covered by the MIT
-license.
+audio and other game assets are also not included and are not covered by the
+GPL-3.0 license.
 
 This is an unofficial fan project and is not affiliated with Mojang, Microsoft
 or the R.E.P.O. development team.
 
 ## License
 
-Source code in this repository is licensed under the [MIT License](LICENSE).
-Third-party dependencies and external runtime assets keep their own licenses;
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Source code in this repository is licensed under the
+[GNU General Public License v3.0](LICENSE). Third-party dependencies and
+external runtime assets keep their own licenses; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
