@@ -80,6 +80,12 @@ GPL-3.0 license.
 This is an unofficial fan project and is not affiliated with Mojang, Microsoft
 or the R.E.P.O. development team.
 
+## AI-assisted development
+
+The C# implementation in this repository was generated entirely by AI: mostly
+DeepSeek, with a smaller portion by Kimi-k3.1pro. The project's design direction,
+overall framework and Unity setup/configuration were handled by the mod author.
+
 ## License
 
 Source code in this repository is licensed under the

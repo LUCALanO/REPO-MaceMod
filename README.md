@@ -65,6 +65,10 @@ EnableDetailedHitLogging = false
 
 本项目是非官方粉丝作品，与 Mojang、Microsoft 或 R.E.P.O. 开发团队无隶属关系。
 
+## AI 参与说明
+
+本项目全部 C# 代码由 AI 生成：大部分使用 DeepSeek，少量使用 Kimi-k3.1pro。项目的设计思路、整体框架与 Unity 配置操作由作者本人负责。
+
 ## 许可证
 
 本仓库的源代码采用 [GNU General Public License v3.0](LICENSE)（GPL-3.0）。第三方依赖和外部运行资源遵循各自许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
